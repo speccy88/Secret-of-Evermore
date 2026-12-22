@@ -8,6 +8,24 @@ Edit 16 × 16 map graphics from the US SNES version of **Secret of Evermore** in
 
 The cover is an AI-generated illustration. The actual four-block change is shown below. The repository contains no playable ROM.
 
+## In-game screenshots
+
+Both Easter eggs appear in **Podunk, 1995**, during the opening sequence. Start a new game, enter the character name and watch the scene outside the Bijou cinema. When the dog runs right and the boy follows, look at the construction fence between the cinema and Doghead Software. The scene scrolls past quickly.
+
+![The boy runs toward two Proton Pizza signs. A pizza slice and proton appear under the right sign.](gallery/podunk-pizza.png)
+
+The game draws the same lettering twice. The sign on the right also has a pepperoni slice and a proton directly underneath it. The neighbouring Coming Soon notice is unchanged.
+
+| Original US cartridge dump | Proton Pizza patch |
+| --- | --- |
+| ![Original Quick Mart signs and Danger plaque](gallery/podunk-original.png) | ![Replacement shop signs and both symbols](gallery/podunk-pizza.png) |
+
+| Leaving the Bijou | Passing Doghead Software |
+| --- | --- |
+| ![Boy and dog running past the fence](gallery/podunk-chase.png) | ![The boy calls out Wait for me as the signs scroll left](gallery/podunk-doghead.png) |
+
+**Capture details.** These are full frames from the [Snes9x 2005 libretro core](https://github.com/libretro/snes9x2005), enlarged from 256 × 224 to 768 × 672 with nearest-neighbour scaling. The clean and modified runs used the same controller inputs. To match the camera and animation exactly, the comparison uses frame 9,499 of the clean run and frame 9,510 of the patched run. All 895 changed pixels fall inside the sign area. No artwork was overlaid on the frames.
+
 ## Proton Pizza mod
 
 For ProtonPizza, whose question about pixel placement and palette limits inspired the experiment.
@@ -23,7 +41,7 @@ For ProtonPizza, whose question about pixel placement and palette limits inspire
 
 These are paired graphics previews in index grayscale. In-game colours depend on the palette assigned by the room. The warning text disappears anywhere the game reuses those two blocks. The patch makes no changes to triggers, dialogue, map layout, collision or gameplay code.
 
-**Test status.** The patch was applied independently and produced exactly the same bytes as the editor. The output passed checksum, reopening and pixel comparison tests. In-game placement, the active room palettes and emulator or console compatibility have not been verified. The two signs can be inspected immediately in the editor.
+**Test status.** The patch was applied independently and produced exactly the same bytes as the editor. The output passed checksum, reopening and pixel comparison tests. Both replacements were confirmed in the opening sequence on Snes9x 2005. Later gameplay, other emulators and original SNES hardware remain untested.
 
 ## Which ROM do I need?
 
