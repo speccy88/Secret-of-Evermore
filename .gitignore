@@ -1,0 +1,8 @@
+*.sfc
+*.smc
+*.zip
+*.srm
+*.sav
+*.raw
+.DS_Store
+work/
