@@ -1,0 +1,100 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Evermore · Tile studies</title>
+<style>
+*{box-sizing:border-box}body{margin:4vw auto;padding:0 3%;max-width:1400px;background:#10191b;color:#f3f1df;font:15px/1.55 system-ui}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:6px 0}small,b{color:#84dcc1;letter-spacing:.09em;font: bold 12px monospace}section,header,footer{display:flex;gap:14px;flex-wrap:wrap;align-items:center}header{justify-content:space-between}article{flex:1;min-width:min(330px,100%)}canvas{width:100%;image-rendering:pixelated;display:block;background:#081012;touch-action:manipulation}button,select,.file{font:inherit;background:#233638;color:inherit;padding:9px 14px;border:1px solid #405354;border-radius:6px;cursor:pointer}button:hover,.file:hover{border-color:#84dcc1}.primary{background:#9de5c8;color:#102722;font-weight:600}p,details{color:#b0c5c3}section,footer{margin:22px 0}#colors{display:flex;height:32px;flex:1;min-width:230px}i{flex:1}h3{font-size:16px}#status{color:#ffd38f}details{padding:14px 0;border-top:1px solid #345}a{color:#99dfce}input[type=file]{display:none}#inspect{font:14px monospace;color:#ffd38f}
+</style>
+<header><div><small>SECRET OF EVERMORE &nbsp; / &nbsp; US · SNES</small><h1>Map tile comparison</h1></div><label class="file primary">Open local ROM · ZIP or SFC<input id=rom type=file accept=".zip,.sfc,.smc"></label></header>
+<p id=status>Open your US cartridge dump to compare the sample landscape. All processing stays in this browser.</p>
+<section><label class=file>Import image<input id=art type=file accept="image/*"></label><button id=reset>Sample landscape</button><select id=pal aria-label="Preview palette"></select><div id=colors></div><label><input type=checkbox id=grid> Tile grid</label></section>
+<section><article><b>01 / INPUT</b><h3>Concept image</h3><canvas id=src></canvas></article><article><b>02 / CUSTOM ART</b><h3>15 opaque colours</h3><canvas id=low></canvas></article><article><b>03 / EXISTING ART</b><h3>Closest ROM tiles</h3><canvas id=match></canvas></article></section>
+<p id=inspect>Select a tile in any panel to inspect its position and match.</p>
+<footer><button id=png>Save palette PNG</button><button id=bin>Save custom 4bpp</button><button id=json>Save tile plan</button><button id=proof>Save comparison PNG</button></footer>
+<details open><summary>How to read the comparison</summary><p>The sample is an original 192 × 144 landscape. Imported images are fitted inside that frame with dark padding. The middle panel maps each pixel to the nearest RGB colour in slots 1–15. Slot 0 is reserved. The right panel searches 6,687 decoded graphics using 4 × 4 colour averages per tile, then compares the best 12 at full resolution. It allows repeated tiles and uses one preview palette for the whole scene. Click a cell to see its error. Lower is closer.</p>
+<p>The JSON describes a proposed layout with global graphics IDs. The binary contains 108 custom 16 × 16 blocks in row order, each with four 8 × 8 planar SNES tiles, top left to bottom right. Neither file is a ROM patch. Map-specific tile availability, palette assignment, layering, collision, events and compressed map placement still need verification. A good colour match does not guarantee a walkable map.</p></details>
+<details><summary>Technical references and privacy</summary><p>US CRC32 A5C0045E. Graphics pointers at file offset 0x2E0000. Tile format and palette labels based on black-sliver’s <a href="https://github.com/black-sliver/SoETilesViewer">SoETilesViewer</a> (tile.h and mainwindow.cpp). Palette locations found by matching its 15-colour sequences. These are preview references, not verified room bindings. No ROM is included or uploaded. Use a recent Chrome or Edge for single-file ZIP support. To share the tool, send this HTML alone.</p></details>
+<script>
+const W=192,H=144,N=W*H,$=x=>document.getElementById(x)
+function decode(r,id){
+ let k=0x2e0000+3*id,a=r[k]+256*r[k+1]+65536*(r[k+2]&63),h=r[a],p=a+1,q=0,d=[],last=0
+ if(a>=r.length)throw Error('Invalid pointer '+id)
+ function nib(){let b=r[a+1+(q>>1)];return q++%2?b&15:b>>4}
+ if(h<128){for(let j=0;j<64;j++){if(j<=h)last=r[p++]|r[p++]<<8;d.push(last)}}
+ else{p=a+(h&127);while(d.length<64){let flags=r[p++];for(let f=128;f&&d.length<64;f>>=1){
+ if(!(flags&f))last=r[p++]|r[p++]<<8
+ else{let m=nib()
+ if(m<4)last=[0,255,65280,65535][m]
+ else if(m>=9&&m<=12){for(let z=m-9+(m===12?nib():0);z--; )d.push(last)}
+ else{let v=r[p++];last=({4:v,5:v+65280,6:v*256,7:v*256+255,8:v*257,13:(last&255)+256*v,14:(last&65280)+v,15:v+256*(255-v)})[m]}}
+ d.push(last)}}}
+ if(p>r.length||q>2*((h&127)-1)&&h>=128)throw Error('Invalid stream '+id)
+ return Uint8Array.from({length:256},(_,j)=>{let t=(j&8)*2+(j>>7)*32+((j>>4)&7),s=7-(j&7),u=d[t]>>s,v=d[t+8]>>s;return (u&1)|((u>>7)&2)|((v&1)<<2)|((v>>5)&8)})
+}
+function pack(ids){let out=new Uint8Array(128);ids.forEach((v,j)=>{for(let b=0;b<4;b++)if(v>>b&1)out[(j&8)*4+(j>>7)*64+((j>>4)&7)*2+(b&1)+(b>>1)*16]|=128>>(j&7)});return out}
+async function unpack(buf){let v=new DataView(buf),r=new Uint8Array(buf)
+ if(v.getUint32(0,true)===0x4034b50){let start=30+v.getUint16(26,true)+v.getUint16(28,true);let b=new Blob([r.slice(start,start+v.getUint32(18,true))]);r=new Uint8Array(await new Response(v.getUint16(8,true)?b.stream().pipeThrough(new DecompressionStream('deflate-raw')):b).arrayBuffer())}
+ if(r.length===3146240)r=r.slice(512)
+ let crc=-1;for(let x of r){crc^=x;for(let j=8;j--;)crc=crc&1?(crc>>>1)^0xedb88320:crc>>>1}
+ if(r.length!==3145728||(~crc>>>0)!==0xa5c0045e)throw Error('Expected the US SFC file. Extract ZIP first if necessary.');return r}
+const ref={'Jungle':1097933,'Podunk':1890724,'1965':1890660,'Omnitopia':1885092,'Tree':1885828,'Hut interior':1886820,'Hut exterior':1889572,'Thraxx body':1888132,'Thraxx eyes':1888164,'Title text':1894084,'Sky':1894116,'Machine':1894244,'Pipes':1894276,'Grill':1894180}
+function palette(r,name){return Array.from({length:16},(_,i)=>{let a=ref[name]+2*i-2,w=i?r[a]+256*r[a+1]:0;return [0,5,10].map(b=>Math.round((w>>b&31)*255/31))})}
+const at=(i,j)=>Math.floor(i/12)*3072+i%12*16+(j>>4)*192+(j&15)
+function signature(rgb){let v=new Float32Array(48);for(let j=0;j<256;j++){let k=((j>>6)*4+((j&15)>>2))*3;for(let c=0;c<3;c++)v[k+c]+=rgb[j*3+c]/16}return v}
+function diff(a,b){let n=0;for(let i=0;i<a.length;i++)n+=(a[i]-b[i])**2;return n}
+function solve(r,tiles,im,name){
+ let pal=palette(r,name),rgb=ids=>Uint8Array.from({length:768},(_,i)=>pal[ids[Math.floor(i/3)]][i%3]),bank=tiles.map(rgb),keys=bank.map(signature),plan=[],bytes=new Uint8Array(108*128),left=new Uint8Array(N*3),right=left.slice()
+ for(let i=0;i<108;i++){
+ let target=Uint8Array.from({length:768},(_,j)=>im[at(i,Math.floor(j/3))*4+j%3]),key=signature(target)
+ let ids=Uint8Array.from({length:256},(_,j)=>{let best=Infinity,n=1;for(let k=1;k<16;k++){let err=0;for(let c=0;c<3;c++)err+=(pal[k][c]-target[j*3+c])**2;if(err<best){best=err;n=k}}return n})
+ bytes.set(pack(ids),128*i)
+ let list=[];keys.forEach((v,id)=>{let e=diff(key,v);if(list.length===12&&e>=list[11].e)return;let a=0;while(a<list.length&&list[a].e<=e)a++;list.splice(a,0,{id,e});if(list.length>12)list.pop()})
+ let id=list.map(x=>x.id).sort((a,b)=>diff(bank[a],target)-diff(bank[b],target))[0],custom=rgb(ids)
+ plan.push({x:i%12,y:i/12,id,rmse:+Math.sqrt(diff(bank[id],target)/768).toFixed(1)})
+ for(let j=0;j<256;j++)for(let c=0;c<3;c++){let k=at(i,j)*3+c;left[k]=custom[j*3+c];right[k]=bank[id][j*3+c]}
+ }return {pal,plan,bytes,left,right}}
+/* UI */
+const panels=['src','low','match'].map(id=>$(id)),ctx=panels.map(el=>{el.width=W;el.height=H;return el.getContext('2d')})
+let romData,tiles,result,source
+function landscape(g){
+ let seed=17,rnd=()=>((seed=seed*16807%2147483647)/2147483647)
+ function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),w,h)}
+ function disc(x,y,r,c){for(let j=-r;j<=r;j++){let w=Math.round(Math.sqrt(r*r-j*j));rect(x-w,y+j,2*w+1,1,c)}}
+ rect(0,0,W,H,'#51632c')
+ for(let i=0;i<2200;i++)rect(rnd()*192,rnd()*144,2,1,rnd()<.5?'#687335':'#43572a')
+ for(let y=0;y<H;y++){let x=94+10*Math.sin(y/14);rect(x-12,y,25,1,'#49351c');rect(x-9,y,19,1,'#957138');rect(x+rnd()*12-7,y,3,1,'#b08c49')}
+ for(let x=0;x<W;x++){let y=100+4*Math.sin(x/19);rect(x,y-3,1,26,'#263b20');rect(x,y,1,19,'#215245');rect(x,y+3,1,12,'#203d34');if(rnd()<.3)rect(x,y+rnd()*16,4,1,'#598470')}
+ for(let y=89;y<122;y+=4){rect(80,y,30,4,'#2c2015');rect(81,y,28,3,'#996536');rect(83,y,24,1,'#cd9953')}
+ for(let x of [80,107])for(let y of [87,116]){rect(x,y,4,8,'#392717');rect(x,y,4,3,'#ce9751')}
+ for(let y=-4;y<155;y+=10)for(let x=-5;x<205;x+=12){let a=x+rnd()*10,b=y+rnd()*9;if(a>30&&a<162&&b>13&&b<78||a>54&&a<139&&b>=78||b>91&&b<132)continue
+ disc(a,b,12,'#0c2013');for(let k=0;k<9;k++){let u=a+rnd()*16-8,v=b+rnd()*12-10;disc(u,v,6,'#183919');disc(u-1,v-2,5,'#375324');disc(u-2,v-4,3,'#647333');rect(u-4,v-6,3,1,'#9a9844')}}
+ for(let j=0;j<8;j++){let w=30+j*4;rect(96-w,20+j*6,w*2,7,'#201d13');for(let x=97-w;x<95+w;x+=10){rect(x,21+j*6,9,5,rnd()<.5?'#565139':'#675c43');rect(x,21+j*6,9,1,'#978652')}}
+ for(let x of [53,70,112,129]){rect(x,30,10,39,'#292414');rect(x+1,31,6,35,'#83744b');rect(x+2,32,2,34,'#b89e58');for(let y of [29,63]){rect(x-2,y,14,5,'#473a23');rect(x-2,y,14,2,'#a39859')}}
+ rect(81,33,30,36,'#322919');rect(84,36,24,33,'#100f08');disc(96,31,7,'#3c341a');disc(96,30,5,'#c99027');disc(96,30,3,'#ffdd6c')
+ for(let j=0;j<5;j++){rect(81-j*3,66+j*3,30+j*6,3,'#564323');rect(81-j*3,66+j*3,30+j*6,1,'#b39e5c')}
+ for(let x of [77,114]){rect(x,52,3,12,'#311d0a');disc(x+1,50,3,'#dd6113');rect(x,47,3,5,'#ffd754')}
+}
+function render(){
+ ctx[0].putImageData(source,0,0)
+ if(!romData)return
+ let name=$('pal').value
+ result=solve(romData,tiles,source.data,name)
+ $('colors').innerHTML=result.pal.slice(1).map(c=>'<i style="background:rgb('+c+')" title="'+c+'"></i>').join('')
+ ;[result.left,result.right].forEach((arr,i)=>{let im=ctx[i+1].createImageData(W,H);for(let j=0;j<N;j++){im.data.set(arr.subarray(j*3,j*3+3),j*4);im.data[j*4+3]=255}ctx[i+1].putImageData(im,0,0)})
+ $('status').textContent='US ROM verified · 6,687 blocks decoded · '+new Set(result.plan.map(t=>t.id)).size+' distinct blocks selected · 108 cells · 13,824 bytes of custom graphics'
+ $('inspect').textContent='Select a cell to inspect its graphics ID and colour error.'
+}
+
+function overlay(sel=-1){ctx.forEach(g=>{g.putImageData(g.base,0,0);for(let i=0;i<108;i++)if($('grid').checked||i===sel){g.strokeStyle=i===sel?'#ffcc63':'#ffffff38';g.strokeRect(i%12*16+.5,Math.floor(i/12)*16+.5,15,15)}})}
+function refresh(){render();ctx.forEach(g=>g.base=g.getImageData(0,0,W,H));overlay()}
+function sample(){landscape(ctx[0]);source=ctx[0].getImageData(0,0,W,H);refresh()}
+for(let n of Object.keys(ref))$('pal').add(new Option(n,n))
+$('rom').onchange=async e=>{try{let data=await unpack(await e.target.files[0].arrayBuffer()),all=Array.from({length:6687},(_,i)=>decode(data,i));tiles=all;romData=data;refresh()}catch(err){$('status').textContent=err.message}}
+$('art').onchange=async e=>{try{let im=await createImageBitmap(e.target.files[0]),g=ctx[0],s=Math.min(W/im.width,H/im.height),w=Math.round(im.width*s),h=Math.round(im.height*s);g.fillStyle='#10191b';g.fillRect(0,0,W,H);g.imageSmoothingEnabled=s<1;g.drawImage(im,Math.floor((W-w)/2),Math.floor((H-h)/2),w,h);source=g.getImageData(0,0,W,H);im.close();refresh()}catch{$('status').textContent='Choose a PNG or JPEG.'}}
+$('reset').onclick=sample;$('pal').onchange=refresh;$('grid').onchange=()=>overlay()
+panels.forEach(el=>el.onclick=e=>{if(!result)return;let b=el.getBoundingClientRect(),i=Math.floor((e.clientX-b.left)*12/b.width)+12*Math.floor((e.clientY-b.top)*9/b.height),v=result.plan[i];if(!v)return;overlay(i);$('inspect').textContent='Cell ('+v.x+', '+v.y+')  ·  Pixel ('+v.x*16+', '+v.y*16+')  ·  ROM block #'+v.id+'  ·  RGB RMSE '+v.rmse+' / 255'})
+function save(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+function output(key,fn){$(key).onclick=()=>result?fn():$('status').textContent='Open your US ROM first.'}
+output('bin',()=>save(new Blob([result.bytes]),'custom.4bpp'))
+output('json',()=>save(new Blob([JSON.stringify({crc32:'A5C0045E',palette:$('pal').value,rgb:result.pal,cellSize:16,columns:12,rows:9,cells:result.plan},null,2)]),'layout.json'))
+output('png',()=>{let c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').putImageData(ctx[1].base,0,0);c.toBlob(b=>save(b,'custom.png'))})
+output('proof',()=>{let c=document.createElement('canvas');c.width=1824;c.height=580;let g=c.getContext('2d');g.fillStyle='#10191b';g.fillRect(0,0,c.width,c.height);g.fillStyle='#90e2c1';g.font='bold 26px system-ui';g.fillText('Secret of Evermore   /   '+$('pal').value+' preview palette   /   16 × 16 blocks',24,42);g.imageSmoothingEnabled=false;ctx.forEach((v,i)=>{let x=24+i*600;g.fillStyle='#f3f1df';g.font='21px system-ui';g.fillText(['Concept','Custom art · 15 colours','Existing ROM tiles · approximate match'][i],x,85);let tmp=document.createElement('canvas');tmp.width=W;tmp.height=H;tmp.getContext('2d').putImageData(v.base,0,0);g.drawImage(tmp,x,101,576,432)});g.font='17px system-ui';g.fillText('Offline graphics study • 108 cells • No map or gameplay data modified',24,562);c.toBlob(b=>save(b,'comparison.png'))})
+sample()
+</script>

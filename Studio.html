@@ -1,0 +1,265 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Evermore tile editor</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;padding:24px 3%;background:#10171d;color:#e5edf0;font:15px/1.5 system-ui}header,section,.row{display:flex;flex-wrap:wrap;align-items:center;gap:9px}header{justify-content:space-between}h1,h2,p{margin:6px 0 12px}h2{font-size:18px}small,output{font:13px monospace;color:#97dacb}button,label.file,select,input{font:inherit;background:#273640;color:inherit;border:1px solid #475963;border-radius:6px;padding:7px 10px;cursor:pointer}button:hover,.file:hover{border-color:#8be0cb}.hot,button.on{background:#92e2c8;color:#102621;font-weight:bold}input[type=file]{display:none}input[type=number]{width:86px}main{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;margin:18px 0}article{background:#19242c;padding:16px;border-radius:12px;min-width:0}canvas{image-rendering:pixelated;display:block;width:100%;touch-action:none;cursor:crosshair;margin:12px 0}#board{width:min(100%,336px);margin:12px auto}#sign{width:160px;margin:0}#swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:12px 0}#swatches button{padding:6px 0;color:white;text-shadow:0 1px 3px black,0 0 2px black}#swatches .selected{outline:2px solid #ffcd73}p,details{color:#b1c3cc}#msg{color:#ffcd83}a{color:#93dfc9}section{margin:14px 0}fieldset{padding:0;margin:0;border:0;min-width:0}fieldset:disabled{opacity:.6;pointer-events:none}@media(max-width:800px){main{grid-template-columns:1fr}#atlas{touch-action:pan-y}}
+</style>
+<header><div><small>SNES &nbsp; / &nbsp; SECRET OF EVERMORE · USA</small><h1>Map tile editor</h1></div><label class="file hot">Open ZIP or SFC<input id=file type=file accept=".zip,.sfc,.smc"></label></header>
+<p id=msg role=status>Choose the original US dump or an SFC exported by this editor. Files stay on this device.</p>
+<fieldset disabled id=tools>
+<section><label class=file>Load ProtonPizza.ips<input id=loadpatch type=file accept=".ips"></label><button id=demo class=hot>Apply Proton Pizza mod</button><button id=icons>View symbols</button><button id=show>View sign</button><canvas id=sign width=32 height=16></canvas><select id=pal aria-label="Preview palette"></select><label><input id=changed type=checkbox> Edited only</label></section>
+<main><article><h2>Graphics library</h2><div class=row><button id=prev>←</button><output id=page></output><button id=next>→</button><label>Block <input id=jump type=number min=0 max=6686 value=4146></label><button id=go>Go</button></div>
+<canvas id=atlas width=432 height=360></canvas><output id=count></output><p>Choose a 16 × 16 block. Gold marks the selection and mint marks edits. Each change affects every use of that block.</p>
+<div class=row><button id=download class=hot>Save SFC copy</button><button id=patch>Save IPS patch</button></div></article>
+<article><h2 id=name>Pixel editor</h2><div class=row><button id=pen class=on>Draw</button><button id=fill>Fill</button><button id=pick>Pick</button><label><input type=checkbox checked id=grid> Grid</label></div>
+<canvas width=320 height=320 id=board></canvas><div id=swatches></div><div class=row><select id=stamp aria-label="Artwork preset"></select><button id=place>Stamp tile</button></div><br><div class=row><button id=undo>Undo</button><button id=redo>Redo</button><button id=restore>Restore block</button><button id=flip>Flip horizontally</button></div>
+<section><label class=file>Import PNG<input id=png type=file accept="image/png"></label><button id=save>Save PNG</button></section>
+<small id=info></small></article></main></fieldset>
+<details open><summary>Editing and export</summary><p>Start with Apply Proton Pizza mod. Blocks 4144 and 4145 replace the warning graphic with two symbols. Blocks 4146 and 4147 replace the Quick Mart lettering. Click either half of the small sign to edit it. Palette names are previews only. Index 0 appears as a checkerboard and may reveal the underlying layer. The grayscale option shows raw indices. Neon concept is an illustrative palette only and never changes the ROM colours. Imported PNGs must be 16 × 16. Opaque pixels use the closest nonzero preview colour. PNG conversion can merge duplicate colours.</p>
+<p>Save SFC writes a separate headerless 4 MiB HiROM copy. Save IPS targets the unmodified 3 MiB US dump (CRC32 A5C0045E) without a copier header. The patch includes all current edits. Use an IPS patcher supporting expansion. Back up saves before testing. This edits graphics only. Room layout, collision, dialogue and palette data stay unchanged.</p></details>
+<details><summary>Format and verification</summary><p>Based on the graphics format documented in <a href="https://github.com/black-sliver/SoETilesViewer">SoETilesViewer</a>. The editor reads 6,687 pointers at $EE0000 and decompresses their graphics. It stores edited blocks as 64 literal words after a $3F header in banks $F0–$FD, keeping each within one bank. Original pointers are backed up at file offset $3F0000 for reopening. It updates the SNES checksum and checks every decoded block before download. Expanded files from other tools are unsupported. Emulator and real hardware compatibility require separate testing.</p></details>
+<script>
+
+const W=192,H=144,N=W*H,$=x=>document.getElementById(x)
+function decode(r,id){
+ let k=0x2e0000+3*id,a=r[k]+256*r[k+1]+65536*(r[k+2]&63),h=r[a],p=a+1,q=0,d=[],last=0
+ if(a>=r.length)throw Error('Invalid pointer '+id)
+ function nib(){let b=r[a+1+(q>>1)];return q++%2?b&15:b>>4}
+ if(h<128){for(let j=0;j<64;j++){if(j<=h)last=r[p++]|r[p++]<<8;d.push(last)}}
+ else{p=a+(h&127);while(d.length<64){let flags=r[p++];for(let f=128;f&&d.length<64;f>>=1){
+ if(!(flags&f))last=r[p++]|r[p++]<<8
+ else{let m=nib()
+ if(m<4)last=[0,255,65280,65535][m]
+ else if(m>=9&&m<=12){for(let z=m-9+(m===12?nib():0);z--; )d.push(last)}
+ else{let v=r[p++];last=({4:v,5:v+65280,6:v*256,7:v*256+255,8:v*257,13:(last&255)+256*v,14:(last&65280)+v,15:v+256*(255-v)})[m]}}
+ d.push(last)}}}
+ if(p>r.length||q>2*((h&127)-1)&&h>=128)throw Error('Invalid stream '+id)
+ return Uint8Array.from({length:256},(_,j)=>{let t=(j&8)*2+(j>>7)*32+((j>>4)&7),s=7-(j&7),u=d[t]>>s,v=d[t+8]>>s;return (u&1)|((u>>7)&2)|((v&1)<<2)|((v>>5)&8)})
+}
+function pack(ids){let out=new Uint8Array(128);ids.forEach((v,j)=>{for(let b=0;b<4;b++)if(v>>b&1)out[(j&8)*4+(j>>7)*64+((j>>4)&7)*2+(b&1)+(b>>1)*16]|=128>>(j&7)});return out}
+async function unpack(buf){let v=new DataView(buf),r=new Uint8Array(buf)
+ if(v.getUint32(0,true)===0x4034b50){let start=30+v.getUint16(26,true)+v.getUint16(28,true);let b=new Blob([r.slice(start,start+v.getUint32(18,true))]);r=new Uint8Array(await new Response(v.getUint16(8,true)?b.stream().pipeThrough(new DecompressionStream('deflate-raw')):b).arrayBuffer())}
+ if(r.length%32768===512)r=r.slice(512)
+ return r}
+const ref={'Jungle':1097933,'Podunk':1890724,'1965':1890660,'Omnitopia':1885092,'Tree':1885828,'Hut interior':1886820,'Hut exterior':1889572,'Thraxx body':1888132,'Thraxx eyes':1888164,'Title text':1894084,'Sky':1894116,'Machine':1894244,'Pipes':1894276,'Grill':1894180}
+function palette(r,name){return Array.from({length:16},(_,i)=>{let a=ref[name]+2*i-2,w=i?r[a]+256*r[a+1]:0;return [0,5,10].map(b=>Math.round((w>>b&31)*255/31))})}
+const at=(i,j)=>Math.floor(i/12)*3072+i%12*16+(j>>4)*192+(j&15)
+const total=6687,ptr=0x2e0000,backup=0x3f0000,baseSize=0x300000,ext=0x400000
+function crc(r){let n=-1;for(let b of r){n^=b;for(let j=8;j--;)n=n&1?(n>>>1)^0xedb88320:n>>>1}return ~n>>>0}
+function same(a,b){return a.length===b.length&&a.every((v,i)=>v===b[i])}
+function sum(r){return r.reduce((s,v)=>s+v,0)&65535}
+function build(base,edits){
+ if(!edits.size)return base.slice()
+ let r=new Uint8Array(ext).fill(255);r.set(base);r.set(base.subarray(0xffdc,0xffe0),backup+total*3)
+ let n=baseSize
+ for(let id of [...edits.keys()].sort((a,b)=>a-b)){
+ if((n&65535)+129>65536)n=(n+65535)&~65535
+ if(n+129>backup)throw Error('Expansion full')
+ r.set(base.subarray(ptr+3*id,ptr+3*id+3),backup+3*id);r.set([n&255,n>>8&255,192|(n>>16)],ptr+id*3);r[n]=63;r.set(pack(edits.get(id)),n+1);n+=129
+ }
+ let s=sum(r);r.set([255^(s&255),255^(s>>8),s&255,s>>8],0xffdc);return r
+}
+function readROM(r){
+ if(![baseSize,ext].includes(r.length))throw Error('Use an original USA dump or a copy from this editor.')
+ let base=r.slice(0,baseSize),edits=new Map()
+ if(r.length===ext){for(let i=0;i<total;i++){let k=backup+i*3;if(r[k+2]!==255)base.set(r.subarray(k,k+3),ptr+i*3)}base.set(r.subarray(backup+3*total,backup+3*total+4),0xffdc)}
+ if(crc(base)!==0xa5c0045e)throw Error('Unsupported ROM. Expected US CRC32 A5C0045E. Try extracting the ZIP first.')
+ let orig=Array.from({length:total},(_,i)=>decode(base,i))
+ if(r.length===ext){
+ if(sum(r)!==(r[0xffde]|r[0xffdf]<<8))throw Error('Invalid checksum')
+ orig.forEach((t,i)=>{let next=decode(r,i);if(!same(t,next))edits.set(i,next)})
+ if(!same(build(base,edits),r))throw Error('This expanded image contains unsupported changes.')
+ }return {base,orig,edits}
+}
+function ips(base,r){
+ let a=[80,65,84,67,72],i=0
+ while(i<r.length){if(r[i]===base[i]){i++;continue}
+ let k=i
+ if(i>=base.length&&r[i]===255){while(i<r.length&&i-k<65535&&r[i]===255)i++}
+ else while(i<r.length&&i-k<65535&&r[i]!==base[i]&&(i<base.length||r[i]!==255))i++
+ let n=i-k;a.push(k>>16,k>>8&255,k&255)
+ if(n>4&&r.subarray(k,i).every(x=>x===r[k]))a.push(0,0,n>>8,n&255,r[k])
+ else{a.push(n>>8,n&255);for(;k<i;k++)a.push(r[k])}}
+ return Uint8Array.from([...a,69,79,70])
+}
+function pizza(){
+ const alphabet={P:[6,5,6,4,4],R:[6,5,6,5,5],O:[7,5,5,5,7],T:[7,2,2,2,2],N:[9,13,15,11,9],I:[7,2,2,2,7],Z:[7,1,2,4,7],A:[2,5,7,5,5]}
+ let t=[new Uint8Array(256),new Uint8Array(256)]
+ function set(x,y,v){t[x>>4][16*y+x%16]=v}
+ for(let y=0;y<16;y++)for(let x=0;x<32;x++)set(x,y,!y?11:y===15?4:!x?10:x===31?6:9)
+ function line(s,x,y){for(let ch of s){let w=ch==='N'?4:3;alphabet[ch].forEach((bits,j)=>{for(let i=0;i<w;i++)if(bits&(1<<w-1-i)){set(x+i,y+j+1,6);set(x+i,y+j,14)}});x+=w+1}}
+ line('PROTON',4,2);line('PIZZA',7,9)
+ for(let x of [3,26])for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(i+j===2||i===j)set(x+i,10+j,11)
+ return t
+}
+const icons={
+'Pepperoni slice':[
+'................',
+'..aaaaaaaaaaaa..',
+'.affffffffffffa.',
+'.aeffffffffffea.',
+'..aeeeeeeeeeea..',
+'..aee66eeeeeea..',
+'...ae66ee66ea...',
+'...aeeeee66ea...',
+'....aeeeeeea....',
+'....ae66eeea....',
+'.....a66eea.....',
+'.....aeeeea.....',
+'......aeea......',
+'......aeea......',
+'.......aa.......',
+'................'],
+'Proton':[
+'................',
+'...ee......ee...',
+'..e..e....e..e..',
+'..e...e..e...e..',
+'...e...ee...e...',
+'..eefaaaaaafee..',
+'.e..a66ff66a..e.',
+'e...a6ffff6a...e',
+'e...a6ffff6a...e',
+'.e..a66ff66a..e.',
+'..eefaaaaaafee..',
+'...e...ee...e...',
+'..e...e..e...e..',
+'..e..e....e..e..',
+'...ee......ee...',
+'................'],
+'Whole pizza':[
+'......aaaa......',
+'....affffffa....',
+'...afeeeeeefa...',
+'..afee66eeeefa..',
+'.afeee66ee66efa.',
+'.af66eeeee66efa.',
+'afe66eeeeeeeeefa',
+'afeeeee66eeeeefa',
+'afeeeee66ee66efa',
+'afee66eeeee66efa',
+'.afe66ee66eeefa.',
+'.afeeeee66eeefa.',
+'..afeeeeeeeefa..',
+'...afeeeeeefa...',
+'....affffffa....',
+'......aaaa......'],
+'Energy cell':[
+'......eeee......',
+'.....ffffff.....',
+'...aaaaaaaaaa...',
+'..afeffffffefa..',
+'..ae666ee666ea..',
+'..ae66ee6666ea..',
+'..ae6ee66666ea..',
+'..aeeeeeeee6ea..',
+'..ae6666ee66ea..',
+'..ae666ee666ea..',
+'..ae66ee6666ea..',
+'..ae6ee66666ea..',
+'..afeffffffefa..',
+'...aaaaaaaaaa...',
+'................',
+'................']}
+function stamp(name){return Uint8Array.from(icons[name].join(''),c=>c==='.'?4:parseInt(c,16))}
+function preset(){return [stamp('Pepperoni slice'),stamp('Proton'),...pizza()]}
+function verify(base,orig,edits){
+ let out=build(base,edits),check=readROM(out)
+ orig.forEach((t,i)=>{if(!same(check.edits.get(i)||check.orig[i],edits.get(i)||t))throw Error('Mismatch at '+i)})
+ return out
+}
+function applyPizzaPatch(base,p){
+ const desired=new Map(preset().map((t,j)=>[4144+j,t]))
+ if(!same(p,ips(base,build(base,desired))))throw Error('Choose the original ProtonPizza.ips from this project. Other patches are unsupported.')
+ let out=new Uint8Array(ext);out.set(base)
+ let i=5
+ while(i<p.length-3){
+ let start=p[i]*65536+p[i+1]*256+p[i+2],count=p[i+3]*256+p[i+4];i+=5
+ if(count){out.set(p.subarray(i,i+count),start);i+=count}
+ else{out.fill(p[i+2],start,start+p[i]*256+p[i+1]);i+=3}
+ }
+ if(crc(out)!==0xe0a73af6)throw Error('Patch verification failed')
+ return readROM(out)
+}
+/* interface */
+let base,orig,edits,id=4146,page=34,brush=14,tool='pen',undo=[],redo=[],drag=null
+let get=i=>edits.get(i)||orig[i],msg=s=>$('msg').textContent=s
+const neon=['000000','061826','203755','244273','081427','763531','d93b24','ed6450','602741','122b46','ff9841','4feadb','9dd8ff','ffeda2','ffd658','fff7cd'].map(h=>h.match(/../g).map(q=>parseInt(q,16)))
+const gray=Array.from({length:16},(_,i)=>Array(3).fill(i*17))
+for(let n of ['Index grayscale','Neon concept',...Object.keys(ref)])$('pal').add(new Option(n,n))
+for(let n of Object.keys(icons))$('stamp').add(new Option(n,n))
+let colors=gray
+function draw(g,t,x,y,size,grid=false){
+ for(let i=0;i<256;i++){let c=i%16,r=i>>4;g.fillStyle=t[i]?'rgb('+colors[t[i]]+')':(c+r)%2?'#364653':'#22323f';g.fillRect(x+size*c,y+size*r,size,size)}
+ if(grid){g.fillStyle='#16222d55';for(let i=1;i<16;i++){g.fillRect(i*size,0,1,320);g.fillRect(0,i*size,320,1)}}
+}
+function selection(){return $('changed').checked?[...edits.keys()].sort((a,b)=>a-b):Array.from({length:total},(_,i)=>i)}
+function renderBoard(){
+ draw($('board').getContext('2d'),get(id),0,0,20,$('grid').checked)
+ let first=id<4146&&id>=4144?4144:4146
+ for(let j=0;j<2;j++)draw($('sign').getContext('2d'),get(first+j),16*j,0,1)
+}
+function render(){
+ let ids=selection(),pages=Math.max(1,Math.ceil(ids.length/120))
+ page=Math.max(0,Math.min(pages-1,page))
+ let g=$('atlas').getContext('2d');g.clearRect(0,0,432,360)
+ ids.slice(page*120,page*120+120).forEach((n,j)=>{
+ let x=j%12*36,y=Math.floor(j/12)*36
+ if(n===id||edits.has(n)){g.fillStyle=n===id?'#ffca73':'#75dfc3';g.fillRect(x,y,36,36)}
+ draw(g,get(n),x+2,y+2,2)})
+ $('page').textContent=(page+1)+' / '+pages
+ $('count').textContent=ids.length+' shown · '+edits.size+' edited · 6,687 total'
+ $('jump').value=id;$('name').textContent='Block '+id+(edits.has(id)?' · Edited':'')
+ $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
+ $('info').textContent='Index '+brush+' · '+$('pal').value+' · 16 × 16'
+ $('swatches').replaceChildren()
+ colors.forEach((c,j)=>{let b=document.createElement('button');b.style.background=j?'rgb('+c+')':'#374751';b.textContent=j;b.title=c.join(', ');b.className=j===brush?'selected':'';b.onclick=()=>{brush=j;render()};$('swatches').append(b)})
+ renderBoard()
+}
+function choose(n){if(!Number.isInteger(n)||n<0||n>=total)return;id=n;if(!edits.has(n))$('changed').checked=false;page=Math.floor(selection().indexOf(n)/120);render()}
+function write(i,t){if(same(t,orig[i]))edits.delete(i);else edits.set(i,t.slice())}
+function commit(changes){changes=changes.filter(([i,a,b])=>!same(a,b));if(!changes.length)return;for(let [i,a,b] of changes)write(i,b);undo.push(changes);redo=[];choose(changes[0][0]);msg('Edits are in memory. Save an SFC or IPS before closing.')}
+function replace(t){commit([[id,get(id),t]])}
+function travel(from,to,which){let v=from.pop();if(!v)return;to.push(v);for(let a of v)write(a[0],a[which]);choose(v[0][0])}
+$('undo').onclick=()=>travel(undo,redo,1);$('redo').onclick=()=>travel(redo,undo,2)
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value=''
+ if((undo.length||edits?.size)&&!confirm('Replace the current editing session?'))return
+ try{let data=readROM(await unpack(await f.arrayBuffer()));({base,orig,edits}=data);undo=[];redo=[];$('tools').disabled=false;$('changed').checked=false;choose(4146);msg('US ROM verified · '+edits.size+' modified blocks loaded. Original file untouched.')}catch(err){msg(err.message)}}
+$('loadpatch').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return;e.target.value=''
+ try{let loaded=applyPizzaPatch(base,new Uint8Array(await f.arrayBuffer()))
+ if(edits.size)throw Error('Open a clean US ROM first. Applying this patch would replace your edits.')
+ commit([...loaded.edits].map(([n,t])=>[n,get(n),t]));$('changed').checked=true;choose(4146);msg('Proton Pizza patch verified · Save SFC copy to write the modified ROM.')}
+ catch(err){msg(err.message)}}
+$('demo').onclick=()=>{commit(preset().map((t,i)=>[4144+i,get(4144+i),t]));$('changed').checked=true;choose(4146)}
+$('show').onclick=()=>choose(4146);$('icons').onclick=()=>choose(4144)
+$('sign').onclick=e=>choose((id===4144||id===4145?4144:4146)+(e.offsetX>=e.currentTarget.clientWidth/2?1:0))
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()}
+$('go').onclick=()=>choose(+$('jump').value);$('jump').onkeydown=e=>{if(e.key==='Enter')$('go').click()}
+$('changed').onchange=()=>{page=0;render()}
+$('grid').onchange=renderBoard
+$('pal').onchange=()=>{colors=$('pal').value==='Neon concept'?neon:ref[$('pal').value]?palette(base,$('pal').value):gray;render()}
+$('atlas').onclick=e=>choose(selection()[page*120+Math.floor(e.offsetY/e.currentTarget.clientHeight*10)*12+Math.floor(e.offsetX/e.currentTarget.clientWidth*12)])
+$('place').onclick=()=>replace(stamp($('stamp').value))
+$('restore').onclick=()=>replace(orig[id])
+$('flip').onclick=()=>replace(get(id).map((_,j)=>get(id)[j^15]))
+function mode(n){tool=n;for(let k of ['pen','fill','pick'])$(k).className=k===n?'on':''}
+for(let n of ['pen','fill','pick'])$(n).onclick=()=>mode(n)
+let board=$('board')
+function point(e){let b=board.getBoundingClientRect(),x=Math.floor(16*(e.clientX-b.left)/b.width),y=Math.floor(16*(e.clientY-b.top)/b.height);return x>=0&&y>=0&&x<16&&y<16?x+y*16:-1}
+board.onpointerdown=e=>{let i=point(e);if(i<0||drag)return;let t=get(id).slice(),c=t[i]
+ if(tool==='pick'){brush=c;mode('pen');render();return}
+ if(tool==='fill'){if(c===brush)return;let stack=[i];while(stack.length){let j=stack.pop();if(t[j]!==c)continue;t[j]=brush;stack.push(j-16,j+16);if(j%16)stack.push(j-1);if(j%16<15)stack.push(j+1)}replace(t);return}
+ board.setPointerCapture(e.pointerId);drag={old:t,prev:i,p:e.pointerId};board.onpointermove(e)}
+board.onpointermove=e=>{let i=point(e);if(!drag||e.pointerId!==drag.p||i<0)return
+ let t=get(id).slice(),x=drag.prev%16,y=drag.prev>>4,dx=i%16-x,dy=(i>>4)-y,m=Math.max(1,Math.abs(dx),Math.abs(dy))
+ for(let j=0;j<=m;j++)t[Math.round(x+dx*j/m)+16*Math.round(y+dy*j/m)]=brush
+ drag.prev=i;write(id,t);renderBoard()}
+board.onlostpointercapture=()=>{if(!drag)return;let a=drag.old;drag=null;commit([[id,a,get(id)]])}
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+function exportRom(patch){try{if(!edits.size)return msg('Edit a tile first.');let out=verify(base,orig,edits);download(new Blob([patch?ips(base,out):out]),'Evermore-edited.'+(patch?'ips':'sfc'));msg('Verified all 6,687 blocks · Output CRC32 '+crc(out).toString(16).padStart(8,'0').toUpperCase())}catch(e){msg(e.message)}}
+$('download').onclick=()=>exportRom(false);$('patch').onclick=()=>exportRom(true)
+function tmp(){let c=document.createElement('canvas');c.width=c.height=16;return c}
+$('save').onclick=()=>{let c=tmp(),g=c.getContext('2d'),t=get(id);draw(g,t,0,0,1);t.forEach((v,i)=>{if(!v)g.clearRect(i%16,i>>4,1,1)});c.toBlob(b=>download(b,'block-'+id+'.png'))}
+$('png').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value='';let n=id
+ try{let im=await createImageBitmap(f);if(im.width!==16||im.height!==16)throw Error('Choose a 16 × 16 PNG.');if(n!==id)return
+ let g=tmp().getContext('2d');g.drawImage(im,0,0);im.close();let b=g.getImageData(0,0,16,16).data;replace(Uint8Array.from({length:256},(_,j)=>{if(b[j*4+3]<128)return 0;let k=1,d=Infinity;for(let a=1;a<16;a++){let v=colors[a].reduce((s,x,i)=>s+(x-b[4*j+i])**2,0);if(v<d){d=v;k=a}}return k}))}catch(err){msg(err.message)}}
+</script></html>
